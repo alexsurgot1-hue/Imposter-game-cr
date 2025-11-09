@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Imposztor Kiosztó — Titkos</title>
+<style>
+  :root{--bg:#0b0b0b;--card:#111;--accent:#1773ff}
+  html,body{height:100%;margin:0;background:var(--bg);color:#fff;font-family:Arial,Helvetica,sans-serif}
+  .container{max-width:720px;margin:18px auto;padding:12px}
+  h1{font-size:1.1rem;margin:6px 0;text-align:center}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
+  input[type=text]{width:100%;padding:10px;border-radius:8px;border:1px solid #222;background:var(--card);color:#fff}
+  button{width:100%;padding:10px;border-radius:8px;border:none;background:var(--accent);color:#fff;cursor:pointer;font-size:1rem}
+  .small{font-size:0.9rem;color:#ccc}
+  .center{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:10px}
+  .overlay{position:fixed;inset:0;background:#000;display:none;align-items:center;justify-content:center;z-index:30}
+  .cardBox{background:var(--card);padding:18px;border-radius:12px;min-width:280px;text-align:center;border:1px solid #222}
+  .role{font-size:1.2rem;margin:8px 0;padding:8px;border-radius:8px;background:rgba(255,255,255,0.03)}
+  footer{font-size:0.8rem;color:#888;text-align:center;margin-top:12px}
+  .status{font-size:0.9rem;color:#bbb;margin-top:8px;text-align:center}
+  .controls{display:flex;gap:8px;flex-wrap:wrap}
+  .btn-small{padding:8px 10px;border-radius:8px;background:#333;border:none;color:#fff;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🎭 Imposztor Kiosztó — 4 játékos (titkos)</h1>
+  <p class="small">Minden játékos külön megnyomja a saját gombját. Csak a saját szerepedet látod 10 mp-ig, aztán automatikusan elsötétül — senki sem látja mások eredményét, még az imposztor sem.</p>
+
+  <div class="grid">
+    <input id="p0" type="text" placeholder="Játékos 1 neve (opcionális)">
+    <input id="p1" type="text" placeholder="Játékos 2 neve (opcionális)">
+    <input id="p2" type="text" placeholder="Játékos 3 neve (opcionális)">
+    <input id="p3" type="text" placeholder="Játékos 4 neve (opcionális)">
+  </div>
+
+  <div style="margin-top:8px">
+    <button id="initBtn">Inicializálás (kiosztja a szerepeket)</button>
+  </div>
+
+  <div class="grid" style="margin-top:12px">
+    <button id="btn0" class="btn-small" disabled>Mutasd! — Játékos 1</button>
+    <button id="btn1" class="btn-small" disabled>Mutasd! — Játékos 2</button>
+    <button id="btn2" class="btn-small" disabled>Mutasd! — Játékos 3</button>
+    <button id="btn3" class="btn-small" disabled>Mutasd! — Játékos 4</button>
+  </div>
+
+  <div class="center" style="margin-top:12px">
+    <div class="small">Feljegyzések: <span id="usedInfo">0/4 kiosztva</span></div>
+  </div>
+
+  <div class="status" id="status">Állapot: várakozás inicializálásra.</div>
+
+  <footer>10 mp megjelenés után automatikusan elsötétül. A nem-imposztorok mind ugyanazt a véletlenszerű kártyát kapják.</footer>
+</div>
+
+<!-- overlay modal -->
+<div class="overlay" id="overlay" aria-hidden="true">
+  <div class="cardBox" role="dialog" aria-modal="true">
+    <div id="overlayName" class="small"></div>
+    <div id="overlayRole" class="role"></div>
+    <div class="small" id="overlayInfo"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Lista: nagy, átfogó Clash Royale kártyák (több tucat)
+  const allCards = [
+    'Archers','Baby Dragon','Bandit','Barbarian','Barbarians','Battle Ram','Bats','Battle Healer','Bomber',
+    'Bowler','Cannon','Cannon Cart','Cloned Giant Skeleton','Clone','Dark Prince','Dart Goblin','Decorative',
+    'Elite Barbarians','Electro Dragon','Electro Spirit','Electro Wizard','Exenado','Executioner','Fisherman',
+    'Fire Spirits','Fireball','Fly Machine','Giant','Giant Skeleton','Goblin Barrel','Goblin Cage','Goblin Gang',
+    'Goblin Giant','Goblins','Golem','Graveyard','Hangman','Hog Rider','Ice Golem','Ice Spirit','Ice Wizard',
+    'Inferno Dragon','Inferno Tower','Knight','Lava Hound','Lumberjack','Magic Archer','Magic Archer','Magic Archer',
+    'Magic Archer','Magic Archer','Magic Archer-duplicate','Mega Minion','Miner','Mini P.E.K.K.A','Minions','Mirror',
+    'Mortar','Musketeer','Night Witch','P.E.K.K.A','Poison','Prince','Princess','Rage','Ram Rider','Rocket',
+    'Royal Ghost','Royal Hogs','Royal Recruits','Skeleton Army','Skeletons','Spear Goblins','Sparky','Spell',
+    'Tesla','Three Musketeers','Tombstone','Valkyrie','Witch','Wizard','Zap','The Log','Bandit','Zappies','Elixir Collector',
+    'Prince (Dark)','Goblin Hut','Barbarian Hut','Fisherman','Electro Giant','Ram Rider (alt)','Wall Breakers','Heal','Freeze','Tornado','Mortar (alt)',
+    'Mega Knight','Night Witch (alt)','Royal Delivery','Healing Spirit','Skeleton King','Monk','Skeleton Barrel','Royal Recruits (alt)',
+    'Ice Spirit (alt)','Skeletron','Princess (alt)','Electro Wizard (alt)','Goblin Drill','Flying Machine','Phoenix','Clash Mini' 
+  ];
+
+  // Clean duplicates and ensure array has entries
+  const uniqueCards = Array.from(new Set(allCards)).filter(Boolean);
+
+  const initBtn = document.getElementById('initBtn');
+  const status = document.getElementById('status');
+  const usedInfo = document.getElementById('usedInfo');
+  const overlay = document.getElementById('overlay');
+  const overlayName = document.getElementById('overlayName');
+  const overlayRole = document.getElementById('overlayRole');
+  const overlayInfo = document.getElementById('overlayInfo');
+
+  const btns = [document.getElementById('btn0'),document.getElementById('btn1'),document.getElementById('btn2'),document.getElementById('btn3')];
+  const nameInputs = [document.getElementById('p0'),document.getElementById('p1'),document.getElementById('p2'),document.getElementById('p3')];
+
+  let assignments = []; // {role: 'IMPOSTOR'|'CARD', revealed: false, playerName: '...'}
+  let chosenCard = null;
+  let revealedCount = 0;
+  const revealDuration = 10000; // 10s
+
+  function initGame() {
+    // prepare names
+    const players = nameInputs.map((i,idx)=> (i.value.trim() || ('Játékos '+(idx+1))));
+    // pick one impostor slot randomly
+    const impostorIndex = Math.floor(Math.random()*4);
+    // pick random card for non-impostors
+    chosenCard = uniqueCards[Math.floor(Math.random()*uniqueCards.length)] || 'Hog Rider';
+    // create assignments
+    assignments = players.map((n,idx)=>({role: idx===impostorIndex ? 'IMPOSTOR' : 'CARD', revealed:false, playerName:n}));
+    revealedCount = 0;
+    // enable buttons
+    btns.forEach((b,idx)=>{ b.disabled=false; b.dataset.idx=idx; b.innerText = 'Mutasd! — '+assignments[idx].playerName; });
+    status.innerText = 'Állapot: Kiosztva. Minden játékos nyomja meg a saját „Mutasd!” gombját.';
+    updateUsed();
+    // For privacy: remove chosenCard from console logs; do not reveal anywhere else
+    console.log('Kiosztás: 1 imposztor, közös kártya kiválasztva. (A kártya csak a nem-imposztoroknak látható a saját modaljukban.)');
+  }
+
+  function updateUsed(){
+    usedInfo.innerText = revealedCount + '/4 kiosztva';
+  }
+
+  function showOverlayFor(index){
+    if (!assignments.length) { alert('Előbb inicializálj!'); return; }
+    const slot = assignments[index];
+    if (slot.revealed) { alert('Ez a játékos már megnézte a szerepét.'); return; }
+    // show black fullscreen first for privacy, then reveal for revealDuration
+    // We'll immediately show overlay and then display role text for 10s, then auto-hide and mark revealed
+    overlay.style.display = 'flex';
+    overlay.setAttribute('aria-hidden','false');
+    overlayName.innerText = slot.playerName;
+    if (slot.role === 'IMPOSTOR') {
+      overlayRole.innerText = '🕵️‍♂️ TE VAGY AZ IMPOSTOR';
+      overlayInfo.innerText = 'Ne áruld el! Senki, még te sem látod, milyen kártyát kaptak a többiek.';
+    } else {
+      overlayRole.innerText = '⚔️ Nem vagy imposztor — a kártyád:';
+      overlayInfo.innerText = chosenCard;
+    }
+    // disable buttons briefly to prevent double clicks
+    btns.forEach(b=>b.disabled=true);
+
+    // after revealDuration, hide and show blackout for 2s then return to normal
+    setTimeout(()=>{
+      // hide reveal (make overlay black)
+      overlayRole.innerText = '';
+      overlayInfo.innerText = '';
+      overlayName.innerText = '';
+      // show a full black screen for 2s to prevent peek
+      overlay.style.background = '#000';
+      overlay.querySelector('.cardBox').style.visibility='hidden';
+      setTimeout(()=>{
+        // hide overlay completely and restore UI
+        overlay.style.display = 'none';
+        overlay.style.background = 'rgba(0,0,0,0.7)';
+        overlay.querySelector('.cardBox').style.visibility='visible';
+        // mark revealed
+        assignments[index].revealed = true;
+        revealedCount++;
+        updateUsed();
+        // re-enable only unrevealed buttons
+        btns.forEach((b,i)=> b.disabled = assignments[i].revealed ? true : false);
+        // if all revealed, update status
+        if (revealedCount>=4){
+          status.innerText = 'Állapot: kész — mindenki megnézte a szerepét.';
+        } else {
+          status.innerText = 'Állapot: várakozás a következő játékosra.';
+        }
+      },2000);
+    }, revealDuration);
+  }
+
+  // wire buttons
+  initBtn.addEventListener('click', initGame);
+  btns.forEach((b,idx)=> b.addEventListener('click', ()=> showOverlayFor(idx)));
+})(); 
+</script>
+</body>
+</html>
